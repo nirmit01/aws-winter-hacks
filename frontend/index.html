@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Winter Blood Guard</title>
+  <meta name="description" content="Keep blood drives running through cold waves and fog.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%A9%B8%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/"><span class="drop" aria-hidden="true">🩸</span> Winter Blood Guard</a>
+    <nav>
+      <a href="#/" data-nav="home">Drives</a>
+      <a href="#/join" data-nav="join">Become a donor</a>
+      <a href="#/organizer" data-nav="organizer">Organizer</a>
+    </nav>
+  </header>
+  <main id="app" class="wrap"><p class="muted">Loading…</p></main>
+  <footer>
+    Hackathon project. Weather data: Open-Meteo. Demo records are labelled “(demo)”.
+    This app helps coordinate drives; it does not give medical advice.
+  </footer>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

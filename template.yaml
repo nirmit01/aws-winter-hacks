@@ -1,0 +1,143 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Winter Blood Guard - keeps blood drives running through cold waves and fog.
+
+Parameters:
+  OrganizerKey:
+    Type: String
+    NoEcho: true
+    MinLength: 8
+    Description: Organizer passcode (hackathon-grade auth; see README for the Cognito upgrade path).
+  NotifyEmail:
+    Type: String
+    Default: ""
+    Description: Email that receives each nudge batch (with donor confirm links). You must click the SNS confirmation email.
+  FrontendUrl:
+    Type: String
+    Default: "http://localhost:8080"
+    Description: Public URL of the deployed frontend (Amplify), used to build donor confirm links. Update after first deploy.
+  UseBedrock:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: Let Amazon Bedrock polish donor messages (needs model access enabled in your region).
+  BedrockModelId:
+    Type: String
+    Default: "amazon.nova-lite-v1:0"
+  SesSender:
+    Type: String
+    Default: ""
+    Description: Optional SES-verified sender address to email donors directly (SES sandbox only sends to verified recipients).
+
+Conditions:
+  HasNotifyEmail: !Not [!Equals [!Ref NotifyEmail, ""]]
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+
+  AudioBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - { Id: expire-audio, Status: Enabled, Prefix: audio/, ExpirationInDays: 7 }
+
+  NudgeTopic:
+    Type: AWS::SNS::Topic
+
+  NudgeSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasNotifyEmail
+    Properties:
+      TopicArn: !Ref NudgeTopic
+      Protocol: email
+      Endpoint: !Ref NotifyEmail
+
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowHeaders: ["content-type", "x-organizer-key"]
+        AllowMethods: ["GET", "POST", "OPTIONS"]
+        MaxAge: 600
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: backend/
+      Handler: app.handler
+      Runtime: python3.12
+      Timeout: 60
+      MemorySize: 512
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref Table
+          AUDIO_BUCKET: !Ref AudioBucket
+          SNS_TOPIC_ARN: !Ref NudgeTopic
+          ORGANIZER_KEY: !Ref OrganizerKey
+          FRONTEND_URL: !Ref FrontendUrl
+          USE_BEDROCK: !Ref UseBedrock
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+          SES_SENDER: !Ref SesSender
+          POLLY_VOICE: Kajal
+          POLLY_ENGINE: neural
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref Table }
+        - S3CrudPolicy: { BucketName: !Ref AudioBucket }
+        - SNSPublishMessagePolicy: { TopicName: !GetAtt NudgeTopic.TopicName }
+        - Statement:
+            - Effect: Allow
+              Action: ["polly:SynthesizeSpeech"]
+              Resource: "*"
+            - Effect: Allow
+              Action: ["bedrock:InvokeModel"]
+              Resource: "*"
+            - Effect: Allow
+              Action: ["ses:SendEmail"]
+              Resource: "*"
+      Events:
+        AnyPath:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: "/{proxy+}"
+            Method: ANY
+        Root:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref Api
+            Path: "/"
+            Method: ANY
+        TwiceDaily:
+          Type: Schedule
+          Properties:
+            Schedule: rate(12 hours)
+            Description: Check the forecast for every upcoming drive
+            Enabled: true
+
+Outputs:
+  ApiUrl:
+    Description: Paste this into frontend/config.js as API_BASE
+    Value: !Sub "https://${Api}.execute-api.${AWS::Region}.${AWS::URLSuffix}"
+  AudioBucketName:
+    Value: !Ref AudioBucket
+  SnsTopicArn:
+    Value: !Ref NudgeTopic
